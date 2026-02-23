@@ -1,0 +1,14 @@
+services:
+  db:
+    image: postgres:16
+    container_name: casi-postgres
+    environment:
+      POSTGRES_DB: casi
+      POSTGRES_USER: casi
+      POSTGRES_PASSWORD: casi
+    ports:
+      - "5432:5432"
+    volumes:
+      - casi_pg:/var/lib/postgresql/data
+volumes:
+  casi_pg:
