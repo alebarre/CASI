@@ -1,8 +1,7 @@
 package br.com.casi.services.reports;
 
 import br.com.casi.dtos.individuo.IndividuoResponseDTO;   // ajuste se necessário
-import br.com.casi.dtos.reports.AtendimentoIndividuoReportDTO;
-import br.com.casi.dtos.reports.AtendimentoReportItemDTO;
+import br.com.casi.dtos.reports.*;
 import br.com.casi.dtos.registro.RegistroItemDTO;
 import br.com.casi.mappers.IndividuoMapper;               // ajuste se no seu projeto o mapper está em br.com.casi.mappers
 import br.com.casi.models.individuo.Individuo;
@@ -16,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -28,6 +28,91 @@ public class ReportsService {
     public ReportsService(RegistroRepository registroRepo, IndividuoService individuoService) {
         this.registroRepo = registroRepo;
         this.individuoService = individuoService;
+    }
+
+    // ==========================
+    // RELATÓRIO GERAL (NOVO)
+    // ==========================
+    @Transactional(readOnly = true)
+    public RelatorioGeralDTO relatorioGeral(LocalDate from, LocalDate to) {
+        LocalDate f = (from != null) ? from : LocalDate.of(1900, 1, 1);
+        LocalDate t = (to != null) ? to : LocalDate.of(3000, 12, 31);
+
+        long totalRegistros = registroRepo.countRegistrosNoPeriodo(f, t);
+        long individuosUnicos = registroRepo.countIndividuosUnicosNoPeriodo(f, t);
+
+        int topN = 10;
+
+        List<RankingItemDTO> porTipo = toRanking(registroRepo.countPorTipo(f, t), totalRegistros, topN);
+        List<RankingItemDTO> porStatus = toRanking(registroRepo.countPorStatus(f, t), totalRegistros, topN);
+        List<RankingItemDTO> vulnerabilidadesTop = toRanking(registroRepo.countPorVulnerabilidade(f, t), totalRegistros, topN);
+
+        List<RankingItemDTO> porProvinciaTop = toRanking(registroRepo.countPorProvincia(f, t), totalRegistros, topN);
+        List<RankingItemDTO> porMunicipioTop = toRanking(registroRepo.countPorMunicipio(f, t), totalRegistros, topN);
+
+        List<SerieMensalDTO> serieMensal = registroRepo.serieMensal(f, t).stream()
+                .map(arr -> new SerieMensalDTO(String.valueOf(arr[0]), ((Number) arr[1]).longValue()))
+                .toList();
+
+        ReportHeaderDTO header = buildHeaderGeral(f, t);
+
+        return new RelatorioGeralDTO(
+                header,
+                totalRegistros,
+                individuosUnicos,
+                porTipo,
+                porStatus,
+                vulnerabilidadesTop,
+                porProvinciaTop,
+                porMunicipioTop,
+                serieMensal
+        );
+    }
+
+    private ReportHeaderDTO buildHeaderGeral(LocalDate from, LocalDate to) {
+        String titulo = "Relatório Geral de Atendimentos e Casos — CASI";
+
+        String descricao =
+                "Este relatório consolida os registros (atendimentos/casos) cadastrados no período selecionado. " +
+                        "Ele apresenta totais, distribuição por tipo e status, vulnerabilidades mais recorrentes e a distribuição " +
+                        "geográfica (por província e município). Use este relatório para monitorar volume de atendimentos, " +
+                        "identificar padrões e apoiar decisões de priorização e encaminhamento.";
+
+        List<String> comoLer = List.of(
+                "Total de Registros: quantidade de registros no período (linhas do legado normalizadas).",
+                "Indivíduos Únicos: total de pessoas distintas que possuem ao menos um registro no período.",
+                "Por Tipo / Por Status: contagem agregada por Reg_Tipo e Reg_Status.",
+                "Vulnerabilidades (Top): vulnerabilidades mais recorrentes no período (por contagem).",
+                "Distribuição Geográfica: registros agrupados por província e município (Top 10).",
+                "Série Mensal: quantidade de registros por mês (YYYY-MM) no período."
+        );
+
+        String fonte = "Base: Cadastros.csv (indivíduos) + Temp.csv (registros), importados e normalizados no banco.";
+
+        return new ReportHeaderDTO(
+                titulo,
+                descricao,
+                comoLer,
+                from,
+                to,
+                OffsetDateTime.now(),
+                fonte
+        );
+    }
+
+    private static List<RankingItemDTO> toRanking(List<Object[]> rows, long totalBase, int topN) {
+        if (rows == null) return List.of();
+
+        List<RankingItemDTO> all = rows.stream()
+                .map(arr -> {
+                    String label = (arr[0] == null) ? "N/D" : String.valueOf(arr[0]).trim();
+                    long total = ((Number) arr[1]).longValue();
+                    double pct = (totalBase <= 0) ? 0.0 : (total * 100.0 / totalBase);
+                    return new RankingItemDTO(label, total, pct);
+                })
+                .collect(Collectors.toList());
+
+        return all.stream().limit(topN).toList();
     }
 
     @Transactional(readOnly = true)

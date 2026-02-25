@@ -146,4 +146,99 @@ public class ReportsXlsxService {
         }
         return col;
     }
+
+    public byte[] buildRelatorioGeralXlsx(br.com.casi.dtos.reports.RelatorioGeralDTO report) throws IOException {
+        try (Workbook wb = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sh = wb.createSheet("Relatorio Geral");
+
+            CellStyle headerStyle = wb.createCellStyle();
+            Font headerFont = wb.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+
+            int rowIdx = 0;
+
+            // ===== Cabeçalho explicativo =====
+            rowIdx = meta(sh, headerStyle, rowIdx, "Título", report.header().titulo());
+            rowIdx = meta(sh, headerStyle, rowIdx, "Descrição", report.header().descricao());
+            rowIdx = meta(sh, headerStyle, rowIdx, "Período", report.header().from() + " a " + report.header().to());
+            rowIdx = meta(sh, headerStyle, rowIdx, "Gerado em", String.valueOf(report.header().geradoEm()));
+            rowIdx = meta(sh, headerStyle, rowIdx, "Fonte", report.header().fonte());
+
+            rowIdx++;
+            rowIdx = meta(sh, headerStyle, rowIdx, "Como ler", "");
+            for (String line : report.header().comoLer()) {
+                rowIdx = meta(sh, null, rowIdx, "•", line);
+            }
+
+            rowIdx++;
+
+            // ===== Totais =====
+            rowIdx = sectionTitle(sh, headerStyle, rowIdx, "Totais");
+            rowIdx = meta(sh, headerStyle, rowIdx, "Total de Registros", String.valueOf(report.totalRegistros()));
+            rowIdx = meta(sh, headerStyle, rowIdx, "Indivíduos Únicos", String.valueOf(report.individuosUnicos()));
+
+            rowIdx++;
+
+            // ===== Tabelas (Top) =====
+            rowIdx = writeRankingTable(sh, headerStyle, rowIdx, "Por Tipo (Top 10)", report.porTipo());
+            rowIdx = writeRankingTable(sh, headerStyle, rowIdx, "Por Status (Top 10)", report.porStatus());
+            rowIdx = writeRankingTable(sh, headerStyle, rowIdx, "Vulnerabilidades (Top 10)", report.vulnerabilidadesTop());
+            rowIdx = writeRankingTable(sh, headerStyle, rowIdx, "Por Província (Top 10)", report.porProvinciaTop());
+            rowIdx = writeRankingTable(sh, headerStyle, rowIdx, "Por Município (Top 10)", report.porMunicipioTop());
+
+            // ===== Série Mensal =====
+            rowIdx = sectionTitle(sh, headerStyle, rowIdx + 1, "Série Mensal");
+            Row h = sh.createRow(rowIdx++);
+            put(h, 0, "Ano-Mês (YYYY-MM)", headerStyle);
+            put(h, 1, "Total", headerStyle);
+
+            for (var p : report.serieMensal()) {
+                Row r = sh.createRow(rowIdx++);
+                put(r, 0, p.anoMes(), null);
+                put(r, 1, String.valueOf(p.total()), null);
+            }
+
+            // autosize parcial
+            for (int i = 0; i < 8; i++) sh.autoSizeColumn(i);
+
+            wb.write(out);
+            return out.toByteArray();
+        }
+    }
+
+    // ===== Helpers adicionais (cole dentro da classe ReportsXlsxService) =====
+    private int sectionTitle(Sheet sh, CellStyle headerStyle, int rowIdx, String title) {
+        Row r = sh.createRow(rowIdx++);
+        put(r, 0, title, headerStyle);
+        return rowIdx;
+    }
+
+    private int meta(Sheet sh, CellStyle keyStyle, int rowIdx, String k, String v) {
+        Row r = sh.createRow(rowIdx++);
+        put(r, 0, k, keyStyle);
+        put(r, 1, v, null);
+        return rowIdx;
+    }
+
+    private int writeRankingTable(Sheet sh, CellStyle headerStyle, int rowIdx, String title, List<br.com.casi.dtos.reports.RankingItemDTO> items) {
+        rowIdx = sectionTitle(sh, headerStyle, rowIdx, title);
+
+        Row h = sh.createRow(rowIdx++);
+        put(h, 0, "Item", headerStyle);
+        put(h, 1, "Total", headerStyle);
+        put(h, 2, "%", headerStyle);
+
+        if (items != null) {
+            for (var it : items) {
+                Row r = sh.createRow(rowIdx++);
+                put(r, 0, it.label(), null);
+                put(r, 1, String.valueOf(it.total()), null);
+                put(r, 2, String.format(java.util.Locale.ROOT, "%.2f", it.percentual()), null);
+            }
+        }
+
+        rowIdx++;
+        return rowIdx;
+    }
 }
